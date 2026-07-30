@@ -13,7 +13,7 @@ const CATEGORIES: CategoryData[] = [
   { key: '工程研发', label: '工程研发', baseColor: '#1E6BFF', glowColor: '#5190FF' },
   { key: 'AI/算法', label: 'AI/算法', baseColor: '#4DACA0', glowColor: '#7DCCC2' },
   { key: '产品/运营', label: '产品/运营', baseColor: '#E8787B', glowColor: '#F59899' },
-  { key: '设计', label: '设计', baseColor: '#B0A8B9', glowColor: '#D0C8D8' },
+  { key: '设计', label: '设计', baseColor: '#D4A017', glowColor: '#F0C040' },
   { key: '其他', label: '其他', baseColor: '#A08CD4', glowColor: '#C0ACE8' },
 ];
 

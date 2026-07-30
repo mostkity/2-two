@@ -8,7 +8,6 @@ from elasticsearch import Elasticsearch, helpers
 from app.core.config import get_settings
 from app.services.es_mappings import INDEX_MAPPINGS, JOB_INDEX, SKILL_INDEX
 
-
 class ElasticsearchClient:
     def __init__(self) -> None:
         settings = get_settings()

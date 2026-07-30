@@ -5,9 +5,9 @@
     "non_null": 334,
     "coverage_percent": 61.17,
     "values": {
-      "本科": 300,
-      "硕士": 14,
-      "大专": 18,
+      "大专": 12,
+      "本科": 292,
+      "硕士": 28,
       "博士": 2
     },
     "confidence_boundary": "Only explicit degree terms in the requirement text are extracted. Preferred degrees such as 博士优先 are excluded; unknown requirements stay null."

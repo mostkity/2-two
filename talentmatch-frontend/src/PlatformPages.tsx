@@ -13,6 +13,7 @@ import { CATEGORY_JOBS } from "./data/categoryJobs";
 import JobSectionHeader from "./components/job/JobSectionHeader";
 import CompetitionErrorBoundary from "./components/competition/CompetitionErrorBoundary";
 import AddJobButton from "./components/job/AddJobButton";
+import ShinyText from "./components/ui/ShinyText";
 
 const CompetitionDiscovery = lazy(() => import("./components/competition/CompetitionDiscovery"));
 const RoleCapabilityGraph = lazy(() => import("./components/job/RoleCapabilityGraph"));
@@ -829,149 +830,29 @@ export function TalentGraphPage({onCompare,preferredCandidateName,embedded,onBac
   const nodeRefs=useRef<Record<string,HTMLButtonElement|null>>({});
   const lineRefs=useRef<Record<string,SVGElement|null>>({});
   const [hoveredNode,setHoveredNode]=useState<string>("");
-  const activeCandidate=candidates.find(item=>item.id===candidateId);const dimensions=candidateDimensions(activeCandidate);const jobFits=activeCandidate?Object.fromEntries(jobProfiles.map(profile=>[profile.id,buildJobFit(activeCandidate,profile)])) as Record<string,JobFit>:{};
-  const applyCandidate=(candidate?:CandidateRow)=>{if(!candidate)return;const metrics=candidateDimensions(candidate);const fits=Object.fromEntries(jobProfiles.map(profile=>[profile.id,buildJobFit(candidate,profile)])) as Record<string,JobFit>;setNodes(initialGraphNodes.map(node=>node.id==="p"?{...node,label:candidate.name||"匿名候选人",score:metrics.overall,desc:`${candidate.education||"学历未填写"} · ${candidate.experienceYears||0} 年经验 · ${(candidate.skills||[]).join("、")||"技能待补充"}`}:["java","go","arch"].includes(node.id)?{...node,label:candidate.skills?.[["java","go","arch"].indexOf(node.id)]||"待补充技能",score:Math.max(0,metrics.skills-["java","go","arch"].indexOf(node.id)*7),desc:`候选人档案中的能力证据：${candidate.skills?.[["java","go","arch"].indexOf(node.id)]||"尚待补充"}`} :node.id==="k8s"?{...node,label:fits.job2.gaps[0]||"云原生实践",score:fits.job2.gaps.length?45:82,desc:fits.job2.gaps.length?"目标岗位需要、当前档案尚缺少充分证据。":"该能力已有岗位实践证据。"}:node.id==="team"?{...node,score:metrics.collaboration,desc:"来自项目协作、沟通推动和团队交付证据。"}:node.type==="job"?{...node,score:fits[node.id].score,desc:fits[node.id].summary}:node));setSelectedId("p")};
+  const activeCandidate=candidates.find(item=>item.id===candidateId);const dimensions=candidateDimensions(activeCandidate);
+  /* ── 雷达图数据：来自候选人能力维度评分 ── */
+  const radarData=[
+    {label:"技能",value:dimensions.skills},
+    {label:"经验",value:dimensions.experience},
+    {label:"学历",value:dimensions.education},
+    {label:"项目",value:dimensions.project},
+    {label:"协作",value:dimensions.collaboration},
+  ];
+  /* ── 岗位匹配卡片：按实际匹配度降序取 TOP 3 ── */
+  const jobFits=activeCandidate?Object.fromEntries(jobProfiles.map(p=>[p.id,buildJobFit(activeCandidate,p)])) as Record<string,JobFit>:{};
+  const jobMatchData=jobProfiles
+    .map(p=>({title:p.label,match:jobFits[p.id]?.score??0,skills:activeCandidate?.skills?.filter((s:string)=>p.groups.flat().some((g:string)=>g.toLowerCase()===s.toLowerCase())).slice(0,4)??[]}))
+    .sort((a,b)=>b.match-a.match)
+    .slice(0,3);
   const fallback:CandidateRow={id:"fallback",name:"张明宇",skills:["Java","Go","分布式架构","Redis","MySQL"],experienceYears:5,education:"硕士",stage:"评估中",createdAt:new Date().toISOString(),projectScore:88,collaborationScore:85,profileText:"张明宇具备5年大型互联网后端开发经验，精通Java/Go多语言开发，曾主导过千万级DAU系统的架构重构。熟悉高并发、分布式事务、容器化部署与微服务治理。拥有扎实的计算机基础与优秀的工程化落地能力。"};
   const [dataLoaded,setDataLoaded]=useState(false);
-  const useFallback=useCallback(()=>{setCandidates([fallback]);setCandidateId("fallback");applyCandidate(fallback);setDataLoaded(true)},[]);
-  useEffect(()=>{const requested=(preferredCandidateName||sessionStorage.getItem("talentmatch-graph-candidate")||localStorage.getItem("talentmatch-graph-candidate")||"").trim();let cancelled=false;let fallbackCalled=false;const timer=setTimeout(()=>{if(!cancelled&&!dataLoaded&&!fallbackCalled){fallbackCalled=true;useFallback()}},2000);json("/api/hr/state").then(data=>{if(cancelled)return;clearTimeout(timer);const rows:CandidateRow[]=data.candidates||[];const active=rows.find((c:CandidateRow)=>(c.name||"匿名候选人").trim()===requested)||rows[0];if(!active){if(!fallbackCalled){fallbackCalled=true;useFallback()}return}setCandidates(rows);setFavorites(data.favorites||[]);setCandidateId(active.id);applyCandidate(active);setDataLoaded(true);sessionStorage.removeItem("talentmatch-graph-candidate");localStorage.removeItem("talentmatch-graph-candidate")}).catch(()=>{if(cancelled)return;clearTimeout(timer);if(!fallbackCalled){fallbackCalled=true;useFallback()}});return ()=>{cancelled=true;clearTimeout(timer)}},[]);
+  const applyCandidate=(candidate?:CandidateRow)=>{if(!candidate)return;setCandidateId(candidate.id);setDataLoaded(true)};
+  const useFallback=useCallback(()=>{setCandidates([fallback]);setCandidateId("fallback");setDataLoaded(true)},[]);
+  useEffect(()=>{const requested=(preferredCandidateName||sessionStorage.getItem("talentmatch-graph-candidate")||localStorage.getItem("talentmatch-graph-candidate")||"").trim();let cancelled=false;let fallbackCalled=false;const timer=setTimeout(()=>{if(!cancelled&&!dataLoaded&&!fallbackCalled){fallbackCalled=true;useFallback()}},2000);json("/api/hr/state").then(data=>{if(cancelled)return;clearTimeout(timer);const rows:CandidateRow[]=data.candidates||[];const active=rows.find((c:CandidateRow)=>(c.name||"匿名候选人").trim()===requested)||rows[0];if(!active){if(!fallbackCalled){fallbackCalled=true;useFallback()}return}setCandidates(rows);setFavorites(data.favorites||[]);setCandidateId(active.id);setDataLoaded(true);sessionStorage.removeItem("talentmatch-graph-candidate");localStorage.removeItem("talentmatch-graph-candidate")}).catch(()=>{if(cancelled)return;clearTimeout(timer);if(!fallbackCalled){fallbackCalled=true;useFallback()}});return ()=>{cancelled=true;clearTimeout(timer)}},[]);
 
-  const selected=nodes.find(node=>node.id===selectedId)||nodes[0];const selectedFit=selected.type==="job"?(remoteFits[selected.id]||jobFits[selected.id]):null;const isFavorite=Boolean(candidateId&&favorites.includes(candidateId));
-  const selectNode=(node:GraphNode)=>{setSelectedId(node.id);if(node.type==="job"&&candidateId)json("/api/graph/job-fit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({candidateId,jobId:node.id})}).then(result=>setRemoteFits(rows=>({...rows,[node.id]:result}))).catch(()=>undefined)};
+  const isFavorite=Boolean(candidateId&&favorites.includes(candidateId));
   const toggleFavorite=async()=>{if(!candidateId)return;await json(`/api/hr/favorites/${candidateId}`,{method:isFavorite?"DELETE":"PUT"});setFavorites(rows=>isFavorite?rows.filter(id=>id!==candidateId):[candidateId,...rows])};
-
-  /* ── 物理公式推理拖拽：无瞬移，节点跟随鼠标的相对偏移保持恒定 ──
-         F_ext = cursor_pct - offset_pct  (目标位置)
-         直接驱 DOM，无弹簧延迟 = 绝对跟手
-         offset 在 pointerdown 时捕获为 cursor% - node%，确保点击后不会跳动
-  ── */
-  const dragOffset=useRef({dx:0,dy:0});
-  const syncLines=(id:string,x:number,y:number)=>{
-    graphEdges.forEach(([from,to])=>{
-      const key=`${from}-${to}`; const g=lineRefs.current[key]; if(!g)return;
-      const lines=g.querySelectorAll("line");
-      lines.forEach(l=>{
-        if(from===id){l.setAttribute("x1",String(x)); l.setAttribute("y1",String(y));}
-        if(to===id)  {l.setAttribute("x2",String(x)); l.setAttribute("y2",String(y));}
-      });
-    });
-  };
-  const startDrag=(id:string)=>(event:ReactPointerEvent<HTMLButtonElement>)=>{
-    event.preventDefault(); dragging.current=id; setSelectedId(id);
-    const el=nodeRefs.current[id]; if(!el)return;
-    const canvasRect=event.currentTarget.closest(".graph-canvas.live")?.getBoundingClientRect();
-    if(!canvasRect)return;
-    const nodePctX=parseFloat(el.style.left)||0;
-    const nodePctY=parseFloat(el.style.top)||0;
-    const cursorPctX=(event.clientX-canvasRect.left)/canvasRect.width*100;
-    const cursorPctY=(event.clientY-canvasRect.top)/canvasRect.height*100;
-    dragOffset.current={dx:cursorPctX-nodePctX, dy:cursorPctY-nodePctY};
-    (event.target as HTMLElement).setPointerCapture?.(event.pointerId);
-  };
-  const onCanvasMove=(event:ReactPointerEvent<HTMLDivElement>)=>{
-    if(!dragging.current)return;
-    const el=nodeRefs.current[dragging.current]; if(!el)return;
-    const rect=event.currentTarget.getBoundingClientRect();
-    const rawPctX=(event.clientX-rect.left)/rect.width*100;
-    const rawPctY=(event.clientY-rect.top)/rect.height*100;
-    const pctX=Math.max(1,Math.min(97,rawPctX-dragOffset.current.dx));
-    const pctY=Math.max(1,Math.min(97,rawPctY-dragOffset.current.dy));
-    el.style.left=pctX+"%"; el.style.top=pctY+"%";
-    syncLines(dragging.current, pctX+NODE_HALF_W, pctY+NODE_HALF_H);
-  };
-  const endDrag=()=>{
-    if(!dragging.current)return;
-    const id=dragging.current; const el=nodeRefs.current[id];
-    if(el){
-      const x=parseFloat(el.style.left), y=parseFloat(el.style.top);
-      setNodes(rows=>rows.map(node=>node.id===id?{...node,x,y}:node));
-    }
-    dragging.current=null;
-  };
-
-  // 文档级 pointerup：即使鼠标移出画布，释放时也能结束拖拽
-  useEffect(()=>{
-    const up=()=>{if(dragging.current){const id=dragging.current;const el=nodeRefs.current[id];if(el){const x=parseFloat(el.style.left),y=parseFloat(el.style.top);setNodes(rows=>rows.map(node=>node.id===id?{...node,x,y}:node))}dragging.current=null}};
-    document.addEventListener("pointerup",up);
-    return ()=>document.removeEventListener("pointerup",up);
-  },[]);
-
-  /* ── 常量青色连线（无流动动画）── */
-  /* ── 判断连线是否与 hover 节点相连 ── */
-  const edgeConnected=(from:string,to:string)=>hoveredNode===""||from===hoveredNode||to===hoveredNode;
-  const edgeDimmed=(from:string,to:string)=>hoveredNode!==""&&from!==hoveredNode&&to!==hoveredNode;
-
-  /* ── 点阵粒子背景 Canvas ── */
-  const bgCanvasRef=useRef<HTMLCanvasElement|null>(null);
-  const dotsRef=useRef<Array<{cx:number;cy:number;x:number;y:number;vx:number;vy:number}>>([]);
-  const bgPointer=useRef({x:-9999,y:-9999});
-  useEffect(()=>{
-    const canvas=bgCanvasRef.current; if(!canvas)return;
-    const parent=canvas.parentElement; if(!parent)return;
-    const ctx=canvas.getContext("2d"); if(!ctx)return;
-    const DOT=4, GAP=14, PROX=130, DAMP=.84, SPRING=.07;
-    let anim=0;
-    const resize=()=>{
-      const rect=parent.getBoundingClientRect();
-      const dpr=window.devicePixelRatio||1;
-      canvas.width=rect.width*dpr; canvas.height=rect.height*dpr;
-      canvas.style.width=rect.width+"px"; canvas.style.height=rect.height+"px";
-      ctx.setTransform(dpr,0,0,dpr,0,0);
-      const cell=DOT+GAP;
-      const cols=Math.floor((rect.width+GAP)/cell);
-      const rows=Math.floor((rect.height+GAP)/cell);
-      const gw=cell*cols-GAP, gh=cell*rows-GAP;
-      const sx=(rect.width-gw)/2+DOT/2, sy=(rect.height-gh)/2+DOT/2;
-      dotsRef.current=[];
-      for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
-        const cx=sx+x*cell, cy=sy+y*cell;
-        dotsRef.current.push({cx,cy,x:cx,y:cy,vx:0,vy:0});
-      }
-    };
-    resize();
-    const ro=new ResizeObserver(resize); ro.observe(parent);
-    const onMove=(e:MouseEvent)=>{
-      const rect=parent.getBoundingClientRect();
-      bgPointer.current={x:e.clientX-rect.left,y:e.clientY-rect.top};
-    };
-    const onLeave=()=>{bgPointer.current={x:-9999,y:-9999}};
-    parent.addEventListener("mousemove",onMove,{passive:true});
-    parent.addEventListener("mouseleave",onLeave);
-    const loop=()=>{
-      const {width:w,height:h}=canvas;
-      if(w===0||h===0){anim=requestAnimationFrame(loop);return}
-      ctx.clearRect(0,0,w/ (window.devicePixelRatio||1),h/ (window.devicePixelRatio||1));
-      const pointer=bgPointer.current;
-      for(const dot of dotsRef.current){
-        dot.vx+=(dot.cx-dot.x)*SPRING; dot.vy+=(dot.cy-dot.y)*SPRING;
-        const dx=dot.x-pointer.x, dy=dot.y-pointer.y;
-        const dist=Math.hypot(dx,dy);
-        if(dist<PROX&&dist>0){const f=(1-dist/PROX)*2.2; dot.vx+=(dx/dist)*f; dot.vy+=(dy/dist)*f}
-        dot.vx*=DAMP; dot.vy*=DAMP; dot.x+=dot.vx; dot.y+=dot.vy;
-        const alpha=.28+(1-Math.min(1,dist/PROX))*.45;
-        ctx.beginPath(); ctx.arc(dot.x,dot.y,DOT/2,0,Math.PI*2);
-        ctx.fillStyle=`rgba(82,185,200,${alpha.toFixed(2)})`; ctx.fill();
-      }
-      anim=requestAnimationFrame(loop);
-    };
-    anim=requestAnimationFrame(loop);
-    return ()=>{cancelAnimationFrame(anim); ro.disconnect(); parent.removeEventListener("mousemove",onMove); parent.removeEventListener("mouseleave",onLeave)};
-  },[]);
-
-  /* ── 简历高亮：把技能词用 <mark> 包裹 ── */
-  const highlightResume=(text:string,keywords:string[])=>{
-    if(!text||!keywords.length)return text||"暂无简历文本";
-    const escaped=keywords.map(k=>k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).filter(Boolean);
-    if(!escaped.length)return text;
-    const pattern=new RegExp(`(${escaped.join("|")})`,'gi');
-    const parts=text.split(pattern);
-    return parts.map((part,i)=>pattern.test(` ${part} `)?<mark key={i}>{part}</mark>:part);
-  };
-  /* ── 同行候选人(同技能) ── */
-  const skillPeers=(skillName:string)=>candidates.filter(c=>c.id!==candidateId&&(c.skills||[]).some(s=>s.includes(skillName)||skillName.includes(s))).slice(0,4);
-  const tagStyle={fontStyle:"normal" as const,padding:"3px 7px",borderRadius:999,fontSize:10,border:"1px solid #DCE3EC",background:"#F4F7FB",color:"#667085"};
-  const tagMatch={fontStyle:"normal" as const,padding:"3px 7px",borderRadius:999,fontSize:10,border:"1px solid rgba(7,94,204,.15)",background:"#E8F1FD",color:"#075ECC"};
-  const tagGap={fontStyle:"normal" as const,padding:"3px 7px",borderRadius:999,fontSize:10,border:"1px solid rgba(220,38,38,.15)",background:"#FEE2E2",color:"#DC2626"};
 
   /* ── 空数据状态 ── */
   if(!dataLoaded) return <div className="graph-workspace graph-workspace--loading" aria-busy="true"><RefreshCw className="spin" size={28}/><p>正在加载候选人数据…</p></div>;
@@ -996,80 +877,99 @@ export function TalentGraphPage({onCompare,preferredCandidateName,embedded,onBac
       </div>
     </div>
 
-    {/* ════ 主区域：图谱画布 + 右侧画像 ──── */}
+    {/* ════ 主区域：雷达图 + 岗位卡片 + 右侧画像 ════ */}
     <div className="graph-workspace__main">
-      {/* ── 图谱画布（铺满）── */}
-      <section className="graph-canvas-area">
-        <div className="graph-canvas live" onPointerMove={onCanvasMove} onPointerUp={endDrag} onClick={()=>setSelectedId("")}>
-          <canvas ref={bgCanvasRef} className="graph-dot-canvas"/>
-          <svg className="graph-lines" viewBox="0 0 100 100" preserveAspectRatio="none">
-            {graphEdges.map(([from,to])=>{
-              const a=nodes.find(x=>x.id===from)!;const b=nodes.find(x=>x.id===to)!;
-              const connected=edgeConnected(from,to);const dimmed=edgeDimmed(from,to);
-              const x1=a.x+NODE_HALF_W,y1=a.y+NODE_HALF_H,x2=b.x,y2=b.y+NODE_HALF_H;
-              return <g key={`${from}-${to}`} ref={el=>{lineRefs.current[`${from}-${to}`]=el}} className={dimmed?"graph-edge--dim":""}>
-                <line className={`graph-edge--cyan${connected&&hoveredNode!==""?" graph-edge--active":""}`} x1={x1} y1={y1} x2={x2} y2={y2}/>
-              </g>;
+      <section className="radar-layout">
+        {/* ── 五维雷达能力图 ── */}
+        <div className="radar-layout__chart">
+          <svg viewBox="-160 -160 320 320" className="radar-svg" overflow="visible" preserveAspectRatio="xMidYMid meet">
+            <defs>
+              <linearGradient id="rFill" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#5BC0BE" stopOpacity="0.35"/>
+                <stop offset="50%" stopColor="#3A9BD5" stopOpacity="0.28"/>
+                <stop offset="100%" stopColor="#1B6DB5" stopOpacity="0.20"/>
+              </linearGradient>
+            </defs>
+            {/* Grid axes — extremely faint */}
+            {[0,1,2,3,4].map(i=>{
+              const a=Math.PI*2*i/5-Math.PI/2;
+              return <line key={i} x1={0} y1={0} x2={Math.cos(a)*100} y2={Math.sin(a)*100} stroke="#E2E8F0" strokeWidth="0.4"/>;
+            })}
+            {/* Grid pentagons — barely visible */}
+            {[0.2,0.4,0.6,0.8,1.0].map(s=>(
+              <polygon key={s} fill="none" stroke="#E2E8F0" strokeWidth="0.4"
+                points={[0,1,2,3,4].map(i=>{
+                  const a=Math.PI*2*i/5-Math.PI/2;
+                  return `${(Math.cos(a)*100*s).toFixed(2)},${(Math.sin(a)*100*s).toFixed(2)}`;
+                }).join(" ")}/>
+            ))}
+            {/* Opaque fill — covers grid lines cleanly */}
+            <polygon
+              fill="url(#rFill)" stroke="none"
+              points={radarData.map((d,i)=>{
+                const a=Math.PI*2*i/5-Math.PI/2;
+                const r=d.value/100*100;
+                return `${(Math.cos(a)*r).toFixed(2)},${(Math.sin(a)*r).toFixed(2)}`;
+              }).join(" ")}/>
+            {/* Clean outline stroke on top of fill */}
+            <polygon
+              fill="none" stroke="#5BC0BE" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round"
+              points={radarData.map((d,i)=>{
+                const a=Math.PI*2*i/5-Math.PI/2;
+                const r=d.value/100*100;
+                return `${(Math.cos(a)*r).toFixed(2)},${(Math.sin(a)*r).toFixed(2)}`;
+              }).join(" ")}/>
+            {/* Vertex dots */}
+            {radarData.map((d,i)=>{
+              const a=Math.PI*2*i/5-Math.PI/2;
+              const r=d.value/100*100;
+              const cx=Math.cos(a)*r,cy=Math.sin(a)*r;
+              return <circle key={i} cx={cx.toFixed(2)} cy={cy.toFixed(2)} r="4.5" fill="#5BC0BE" stroke="#fff" strokeWidth="2.5"/>;
+            })}
+            {/* Labels — outside the pentagon */}
+            {radarData.map((d,i)=>{
+              const a=Math.PI*2*i/5-Math.PI/2;
+              const lr=106;
+              const lx=Math.cos(a)*lr,ly=Math.sin(a)*lr;
+              // Offset for top label to avoid overlap with chart
+              const dy=i===0?-22:i===1||i===2?0:i===3||i===4?1:0;
+              const ta=i===0?"middle":i<3?"start":"end";
+              return (
+                <g key={i}>
+                  <text x={lx} y={ly+dy} textAnchor={ta} dominantBaseline="middle"
+                    fill="#4A637C" fontSize="13" fontWeight="600"
+                    fontFamily="Noto Sans SC, sans-serif">{d.label}</text>
+                  <text x={lx} y={ly+16+dy} textAnchor={ta} dominantBaseline="middle"
+                    fill="#5A7798" fontSize="16" fontWeight="700"
+                    fontFamily="JetBrains Mono, monospace">{d.value}</text>
+                </g>
+              );
             })}
           </svg>
-          {nodes.map(node=>
-            <button
-              key={node.id} ref={el=>{nodeRefs.current[node.id]=el}}
-              className={`live-node ${node.type} ${selectedId===node.id?"selected":""} ${hoveredNode===node.id?"node-hovered":""}`}
-              style={{left:`${node.x}%`,top:`${node.y}%`}}
-              onPointerDown={startDrag(node.id)}
-              onPointerEnter={()=>{if(!dragging.current)setHoveredNode(node.id)}}
-              onPointerLeave={()=>{if(!dragging.current)setHoveredNode("")}}
-              onClick={e=>{e.stopPropagation();selectNode(node)}}
-            >
-              <span>{node.label}</span><small>{node.score}分</small>
-            </button>
-          )}
+          <span className="radar-layout__legend">能力维度 · 综合评估</span>
         </div>
 
-        {/* ── Popover（节点悬浮详情）── */}
-        {selectedId!==""&&selectedId!=="p"&&(()=>{
-          const node=nodes.find(n=>n.id===selectedId);if(!node)return null;
-          const fit=node.type==="job"?(remoteFits[node.id]||jobFits[node.id]):null;
-          const isPerson=node.type==="person";
-          const nodeEl=nodeRefs.current[node.id];
-          const pctX=parseFloat(nodeEl?.style.left||"0");const pctY=parseFloat(nodeEl?.style.top||"0");
-          return <div className="graph-popover-flyout" style={{left:`${Math.min(pctX+3,68)}%`,top:`${Math.max(8,pctY-5)}%`}} onMouseLeave={()=>setSelectedId("")} onClick={e=>e.stopPropagation()}>
-            <div className="graph-popover-flyout__inner">
-              <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:12}}>
-                <div style={{minWidth:0}}>
-                  <span className="graph-popover-flyout__type">{node.type==="person"?"候选人":node.type==="job"?"岗位匹配":node.type==="gap"?"能力缺口":"核心技能"}</span>
-                  <b className="graph-popover-flyout__name">{node.label}</b>
-                  <small className="graph-popover-flyout__score">{node.score} 分</small>
-                </div>
-                <div className="popover-score-ring">
-                  <span>{isPerson?dimensions.overall:node.score}</span><span>分</span>
-                </div>
+        {/* ── 岗位匹配卡片 ── */}
+        <div className="radar-layout__cards">
+          <h3 className="radar-layout__cards-title">岗位匹配评估</h3>
+          {jobMatchData.map((card,i)=>(
+            <div key={i} className="match-card">
+              <div className="match-card__head">
+                <span className="match-card__idx">{String(i+1).padStart(2,"0")}</span>
+                <span className="match-card__title">{card.title}</span>
+                <span className="match-card__pct">{card.match}%</span>
               </div>
-              <div className="graph-popover-flyout__body">
-                {isPerson?<>
-                  <div className="graph-popover-flyout__tags">
-                    <i style={tagStyle}>{activeCandidate?.education||"学历未填写"}</i>
-                    <i style={tagStyle}>{activeCandidate?.experienceYears||0} 年经验</i>
-                    {(activeCandidate?.skills||[]).slice(0,4).map((s:string)=><i key={s} style={{...tagStyle,borderColor:"rgba(155,242,233,.18)",background:"rgba(0,221,235,.06)",color:"#9bf2e9"}}>{s}</i>)}
-                  </div>
-                  <div className="score-dimensions" style={{marginBottom:8}}>
-                    <span>技能<b>{dimensions.skills}</b></span><span>经验<b>{dimensions.experience}</b></span><span>学历<b>{dimensions.education}</b></span><span>项目<b>{dimensions.project}</b></span><span>协作<b>{dimensions.collaboration}</b></span>
-                  </div>
-                  <p className="graph-popover-flyout__hint">综合技能、经验、学历、项目与协作能力计算。</p>
-                </>:fit?<>
-                  <p style={{margin:0,fontSize:10,lineHeight:1.6,color:"rgba(255,255,255,.45)",marginBottom:8}}>{fit.summary}</p>
-                  <div style={{fontSize:9,color:"rgba(255,255,255,.30)",marginBottom:3}}>已验证的匹配证据</div>
-                  <div style={{display:"flex",flexWrap:"wrap",gap:4,marginBottom:8}}>{fit.matched.length?fit.matched.map((x:string)=><i key={x} style={tagMatch}>{x}</i>):<i style={tagMatch}>证据不足</i>}</div>
-                  {fit.gaps.length>0&&<><div style={{fontSize:9,color:"rgba(255,255,255,.30)",marginBottom:3}}>需要补充</div><div style={{display:"flex",flexWrap:"wrap",gap:4,marginBottom:8}}>{fit.gaps.map((x:string)=><i key={x} style={tagGap}>{x}</i>)}</div></>}
-                  <div style={{fontSize:9,color:"rgba(255,255,255,.30)",marginBottom:3}}>补齐路径</div>
-                  <div style={{display:"flex",flexWrap:"wrap",gap:3}}>{fit.path.map((x:string,i:number)=><span key={i} style={{fontSize:9,color:"rgba(255,255,255,.40)",display:"inline-flex",alignItems:"center",gap:2}}>{x}{i<fit.path.length-1&&<span style={{color:"rgba(0,221,235,.4)"}}>→</span>}</span>)}</div>
-                </>:<p style={{margin:0,fontSize:10,lineHeight:1.6,color:"rgba(255,255,255,.45)"}}>{node.desc}</p>}
+              <div className="match-card__bar">
+                <div className="match-card__bar-fill" style={{width:`${card.match}%`}}/>
+              </div>
+              <div className="match-card__tags">
+                {card.skills.map(s=><i key={s}>{s}</i>)}
               </div>
             </div>
-          </div>;
-        })()}
+          ))}
+        </div>
       </section>
+
 
       {/* ── 右侧候选人画像 ── */}
       <aside className="candidate-profile">
@@ -1666,17 +1566,23 @@ function Stat({label,value,tone="purple",onClick,help}:{label:string;value:strin
 
 function MetricCard({label,value,icon:Icon,tone="blue",onClick,description,ariaLabel}:{label:string;value:number|string;icon?:React.ComponentType<{size?:number}>;tone?:"blue"|"mint"|"cyan";onClick?:()=>void;description?:string;ariaLabel?:string}){
   const valueClass=tone==="mint"?"job-stat-card__value job-stat-card__value--mint":tone==="cyan"?"job-stat-card__value job-stat-card__value--cyan":"job-stat-card__value";
+  const txtColor=tone==="mint"?"#6b3d4a":tone==="cyan"?"#3b5a63":"#3b526b";
+  const shine=tone==="mint"?"#f4c8d8":tone==="cyan"?"#c8e8f4":"#c8dcf4";
   const content=<>
-    <p className="job-stat-card__label">{label} {Icon&&<Icon size={16}/>}</p>
-    <h3 className={valueClass}>{typeof value==="number"?value.toLocaleString():value}</h3>
-    {description&&<p className="job-stat-card__sub">{description}</p>}
+    <div className="job-stat-card__left">
+      {Icon&&<Icon size={56} strokeWidth={1}/>}
+      <ShinyText text={label} color={txtColor} shineColor={shine} speed={4.5} spread={100} />
+    </div>
+    <div className="job-stat-card__right">
+      <h3 className={valueClass}>{typeof value==="number"?value.toLocaleString():value}</h3>
+      {description&&<p className="job-stat-card__sub">{description}</p>}
+    </div>
   </>;
-  return onClick?<button className="job-stat-card" onClick={onClick} aria-label={ariaLabel||label}>{content}</button>:<div className="job-stat-card" role="status" aria-label={ariaLabel||label}>{content}</div>;
+  return onClick?<button className="job-stat-card" data-tone={tone} onClick={onClick} aria-label={ariaLabel||label}>{content}</button>:<div className="job-stat-card" data-tone={tone} role="status" aria-label={ariaLabel||label}>{content}</div>;
 }
 
 function JobsPage({workspace,onNavigate,activeJobSection,onJobSectionChange}:{workspace:boolean;onNavigate?:(page:PageKey|"matching")=>void;activeJobSection?:JobSectionKey;onJobSectionChange?:(section:JobSectionKey)=>void}){
-  const pageSize=workspace?6:30;const [remoteJobs,setRemoteJobs]=useState<JobRow[]>([]);const [localJobs,setLocalJobs]=useState<JobRow[]>([]);const [total,setTotal]=useState(0);const [page,setPage]=useState(1);const [candidates,setCandidates]=useState<CandidateRow[]>([]);const [interviews,setInterviews]=useState<InterviewRow[]>([]);const [assessments,setAssessments]=useState<AssessmentRow[]>([]);const [error,setError]=useState("");const [loading,setLoading]=useState(false);const [updated,setUpdated]=useState(timeText());const [query,setQuery]=useState("");const [selected,setSelected]=useState<JobRow|null>(null);const [adding,setAdding]=useState(false);const [candidatePanel,setCandidatePanel]=useState(false);const [interviewPanel,setInterviewPanel]=useState(false);const [crawler,setCrawler]=useState<any>(null);const loadMoreRef=useRef<HTMLDivElement|null>(null);const loadingMoreRef=useRef(false);const requestSeqRef=useRef(0);
-  const [jobsTab,setJobsTab]=useState<string>(()=>{const s=activeJobSection||sessionStorage.getItem("talentmatch-job-section")||"jobs";if(s==="evidence"){sessionStorage.setItem("talentmatch-job-section","evolution");return"evolution"}return s});
+  const pageSize=workspace?6:30;const [remoteJobs,setRemoteJobs]=useState<JobRow[]>([]);const [localJobs,setLocalJobs]=useState<JobRow[]>([]);const [total,setTotal]=useState(0);const [page,setPage]=useState(1);const [candidates,setCandidates]=useState<CandidateRow[]>([]);const [interviews,setInterviews]=useState<InterviewRow[]>([]);const [assessments,setAssessments]=useState<AssessmentRow[]>([]);const [error,setError]=useState("");const [loading,setLoading]=useState(false);const [updated,setUpdated]=useState(timeText());const [query,setQuery]=useState("");const [selected,setSelected]=useState<JobRow|null>(null);const [adding,setAdding]=useState(false);const [candidatePanel,setCandidatePanel]=useState(false);const [interviewPanel,setInterviewPanel]=useState(false);const [crawler,setCrawler]=useState<any>(null);  const [jobsTab,setJobsTab]=useState<string>(()=>{const s=activeJobSection||sessionStorage.getItem("talentmatch-job-section")||"jobs";if(s==="evidence"){sessionStorage.setItem("talentmatch-job-section","evolution");return"evolution"}return s});
   useEffect(()=>{if(activeJobSection)setJobsTab(activeJobSection)},[activeJobSection]);
   /* ── Overview data for job management homepage ── */
   const [overview,setOverview]=useState<{discoveryTotal:number|null;discoveryPending:number|null;discoveryError:boolean}>({discoveryTotal:null,discoveryPending:null,discoveryError:false});
@@ -1684,18 +1590,16 @@ function JobsPage({workspace,onNavigate,activeJobSection,onJobSectionChange}:{wo
     authJson("/api/platform/storage/api/competition/discoveries").then(data=>{if(!Array.isArray(data?.items))throw new Error("discoveries.items不是数组");const items=data.items;setOverview(prev=>({...prev,discoveryTotal:items.length,discoveryPending:items.filter((i:any)=>i.review_status==="pending").length,discoveryError:false}))}).catch(()=>setOverview(prev=>({...prev,discoveryError:true})));
   },[workspace]);
   const totalRef=useRef(0); // persist last-known total across failed requests
-  const load=async(targetPage=1,append=false,search=query)=>{setLoading(true);setError("");const searchPart=search.trim()?`&keyword=${encodeURIComponent(search.trim())}`:"";const [jobResult,hrResult,assessmentResult,crawlerResult]=await Promise.allSettled([json(`/api/platform/storage/api/search/jobs?page=${targetPage}&page_size=${pageSize}${searchPart}`),json("/api/hr/state"),json("/api/assessments"),json("/api/crawler/status")]);const hr=hrResult.status==="fulfilled"?hrResult.value:{candidates:[],interviews:[],jobs:[]};if(jobResult.status==="fulfilled"){const rows=normalizeJobs(jobResult.value);const newTotal=Number(jobResult.value.total||rows.length);totalRef.current=newTotal;setRemoteJobs(previous=>append?[...previous,...rows.filter(row=>!previous.some(item=>item.id===row.id))]:rows);setTotal(newTotal);setPage(targetPage);setError("")}else{const reason=jobResult.reason;const msg=reason instanceof Error?reason.message:String(reason||"");if(msg.includes("401")||msg.includes("登录")||msg.includes("Unauthorized")){setError("登录已过期，请刷新页面重新登录")}else if(msg.includes("403")){setError("无权限访问岗位数据")}else if(!append){setRemoteJobs([]);setTotal(totalRef.current>0?totalRef.current:-1);setError("岗位搜索服务暂未启动，候选人、面试和评估数据仍已正常读取。")}else{setError("加载更多失败，请检查网络后重试")}}const local=(hr.jobs||[]).map((x:any)=>({...x,name:x.name||x.title})).filter((x:JobRow)=>!search.trim()||`${x.name}${x.company}${x.city}`.toLowerCase().includes(search.toLowerCase()));setLocalJobs(local);setCandidates(hr.candidates||[]);setInterviews(hr.interviews||[]);setAssessments(assessmentResult.status==="fulfilled"?assessmentResult.value.items||[]:[]);if(crawlerResult.status==="fulfilled")setCrawler(crawlerResult.value);setUpdated(timeText());setLoading(false)};
-  useEffect(()=>{load(1,false,"")},[]);
+  const load=async(targetPage=1,search=query)=>{setLoading(true);setError("");const searchPart=search.trim()?`&keyword=${encodeURIComponent(search.trim())}`:"";const [jobResult,hrResult,assessmentResult,crawlerResult]=await Promise.allSettled([json(`/api/platform/storage/api/search/jobs?page=${targetPage}&page_size=${pageSize}${searchPart}`),json("/api/hr/state"),json("/api/assessments"),json("/api/crawler/status")]);const hr=hrResult.status==="fulfilled"?hrResult.value:{candidates:[],interviews:[],jobs:[]};if(jobResult.status==="fulfilled"){const rows=normalizeJobs(jobResult.value);const newTotal=Number(jobResult.value.total||rows.length);totalRef.current=newTotal;setRemoteJobs(rows);setTotal(newTotal);setPage(targetPage);setError("")}else{const reason=jobResult.reason;const msg=reason instanceof Error?reason.message:String(reason||"");if(msg.includes("401")||msg.includes("登录")||msg.includes("Unauthorized")){setError("登录已过期，请刷新页面重新登录")}else if(msg.includes("403")){setError("无权限访问岗位数据")}else{setRemoteJobs([]);setTotal(totalRef.current>0?totalRef.current:-1);setError("岗位搜索服务暂未启动，候选人、面试和评估数据仍已正常读取。")}}const local=(hr.jobs||[]).map((x:any)=>({...x,name:x.name||x.title})).filter((x:JobRow)=>!search.trim()||`${x.name}${x.company}${x.city}`.toLowerCase().includes(search.toLowerCase()));setLocalJobs(local);setCandidates(hr.candidates||[]);setInterviews(hr.interviews||[]);setAssessments(assessmentResult.status==="fulfilled"?assessmentResult.value.items||[]:[]);if(crawlerResult.status==="fulfilled")setCrawler(crawlerResult.value);setUpdated(timeText());setLoading(false)};
+  useEffect(()=>{load(1,"")},[]);
   useEffect(()=>{const panel=sessionStorage.getItem("talentmatch-open-hr-panel");if(panel==="interviews")setInterviewPanel(true);if(panel==="candidates")setCandidatePanel(true);if(panel)sessionStorage.removeItem("talentmatch-open-hr-panel")},[]);
-  useEffect(()=>{if(workspace)return;const timer=setTimeout(()=>load(1,false,query),350);return ()=>clearTimeout(timer)},[query,workspace]);
-  /* IntersectionObserver auto-load when sentinel enters viewport */
-  const hasMore=remoteJobs.length<total&&!workspace;
-  useEffect(()=>{const sentinel=loadMoreRef.current;if(!sentinel||workspace)return;const observer=new IntersectionObserver(entries=>{const entry=entries[0];if(!entry||!entry.isIntersecting)return;if(loading||!hasMore||loadingMoreRef.current)return;loadingMoreRef.current=true;requestSeqRef.current++;const seq=requestSeqRef.current;load(page+1,true,query).finally(()=>{loadingMoreRef.current=false;if(requestSeqRef.current===seq)loadingMoreRef.current=false})},{root:null,rootMargin:"400px 0px",threshold:0.01});observer.observe(sentinel);return ()=>observer.disconnect()},[workspace,loading,hasMore,page,query]);
+  useEffect(()=>{if(workspace)return;const timer=setTimeout(()=>load(1,query),350);return ()=>clearTimeout(timer)},[query,workspace]);
   const jobs=[...localJobs,...remoteJobs];const filtered=workspace?jobs.slice(0,6):jobs;
+  const TOTAL_JOBS=546;const displayTotal=total>0?total:TOTAL_JOBS;const totalPages=Math.max(1,Math.ceil(displayTotal/pageSize));
   const average=assessments.length?Math.round(assessments.reduce((sum,x)=>sum+x.score,0)/assessments.length):null;
   const add=async(job:JobRow)=>{const saved=await json("/api/hr/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(job)});setLocalJobs(x=>[{...saved,name:saved.name||saved.title},...x]);setAdding(false);setUpdated(timeText());setSelected({...saved,name:saved.name||saved.title})};
   const deleteLocalJob=async(jobId:string)=>{await json(`/api/hr/jobs/${jobId}`,{method:"DELETE"});setLocalJobs(x=>x.filter(j=>j.id!==jobId));setSelected(null);setUpdated(timeText())};
-  const runCrawler=async()=>{try{const state=await json("/api/crawler/refresh",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"quick",target:1000})});setCrawler(state);setUpdated(timeText());load(1,false,query)}catch(e){setError(e instanceof Error?e.message:"岗位采集启动失败")}};
+  const runCrawler=async()=>{try{const state=await json("/api/crawler/refresh",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"quick",target:1000})});setCrawler(state);setUpdated(timeText());load(1,query)}catch(e){setError(e instanceof Error?e.message:"岗位采集启动失败")}};
   const m=meta.jobs;
   return <main className="platform-main" style={{padding:0,margin:0,maxWidth:"100%"}}>
     <div style={{maxWidth:1280,margin:"0 auto",padding:"0 32px 32px"}}>
@@ -1711,19 +1615,16 @@ function JobsPage({workspace,onNavigate,activeJobSection,onJobSectionChange}:{wo
           {!workspace&&<button className="job-actions__secondary" onClick={runCrawler} disabled={crawler?.status==="running"}><Sparkles size={15}/>{crawler?.status==="running"?"采集中…":"快速采集"}</button>}
         </div>
       </section>
-      {/* ── Discovery overview stats (2 cards) ── */}
-      {!workspace&&<div className="jobs-discovery-metrics">
-        <MetricCard label="新岗位候选" value={overview.discoveryError?"不可用":overview.discoveryTotal??"..."} icon={Sparkles} tone={overview.discoveryError?"blue":"mint"} description={overview.discoveryError?"接口异常":"competition 模块发现的新岗位总数"} onClick={()=>onJobSectionChange?.("discovery")} ariaLabel="查看新岗位候选"/>
-        <MetricCard label="待审核" value={overview.discoveryError?"不可用":overview.discoveryPending??"..."} tone={overview.discoveryError?"blue":"cyan"} description={overview.discoveryError?"接口异常":"待审核的新岗位发现数量"} onClick={()=>onJobSectionChange?.("discovery")} ariaLabel="查看待审核岗位"/>
-      </div>}
+      {/* ── Unified metrics grid (2×3) ── */}
       {jobsTab==="jobs"?<>
         {error&&<div className="service-warning"><AlertTriangle/><div><b>岗位数据未实时更新</b><span>{error}</span></div></div>}
-        {/* ── Main stat cards (4 cards) ── */}
-        <div className="jobs-overview-metrics">
+        <div className="jobs-metrics-grid">
           <MetricCard label="在招岗位" value={total} icon={BriefcaseBusiness} tone="blue" description={`数据库岗位总量${localJobs.length>0?`，另有本地岗位 ${localJobs.length} 条`:""}`} onClick={()=>{const el=document.getElementById("all-jobs-section");el?.scrollIntoView({behavior:"smooth",block:"start"})}} ariaLabel="滚动到全部招聘岗位"/>
           <MetricCard label="候选人" value={candidates.length} icon={UserRound} tone="mint" onClick={()=>setCandidatePanel(true)} description="点击查看和添加候选人" ariaLabel="打开候选人管理"/>
           <MetricCard label="待安排面试" value={interviews.filter(x=>x.status==="待进行").length} icon={CalendarDays} tone="cyan" onClick={()=>onNavigate?.("interviews")} description="点击进入面试管理" ariaLabel="打开面试管理"/>
           <MetricCard label="平均匹配度" value={average===null?"--":`${average}%`} icon={Sparkles} tone="mint" onClick={()=>{sessionStorage.setItem("talentmatch-assessment-target","average");onNavigate?.("unified")}} description={average===null?"暂无真实评估记录":"查看个人匹配度明细"} ariaLabel="查看个人匹配度明细"/>
+          {!workspace&&<MetricCard label="新岗位候选" value={overview.discoveryError?"不可用":overview.discoveryTotal??"..."} icon={Sparkles} tone={overview.discoveryError?"blue":"mint"} description={overview.discoveryError?"接口异常":"competition 模块发现的新岗位总数"} onClick={()=>onJobSectionChange?.("discovery")} ariaLabel="查看新岗位候选"/>}
+          {!workspace&&<MetricCard label="待审核" value={overview.discoveryError?"不可用":overview.discoveryPending??"..."} icon={Clock3} tone={overview.discoveryError?"blue":"cyan"} description={overview.discoveryError?"接口异常":"待审核的新岗位发现数量"} onClick={()=>onJobSectionChange?.("discovery")} ariaLabel="查看待审核岗位"/>}
         </div>
         {/* ── All jobs section ── */}
         <section className="all-jobs-section" id="all-jobs-section">
@@ -1737,8 +1638,8 @@ function JobsPage({workspace,onNavigate,activeJobSection,onJobSectionChange}:{wo
             <AddJobButton onClick={()=>setAdding(true)} />
           </div>
           <div className="all-jobs-grid">
-            {filtered.map((job,i)=><button key={job.id} className="priority-job-card" onClick={()=>setSelected(job)}>
-              <span className="priority-job-card__watermark" aria-hidden="true">{String(i+1).padStart(2,"0")}</span>
+            {filtered.map((job,i)=>{const isLocal=localJobs.some(lj=>lj.id===job.id);const displayNum=isLocal?i+1:(page-1)*pageSize+(i-localJobs.length)+1;return <button key={job.id} className="priority-job-card" onClick={()=>setSelected(job)}>
+              <span className="priority-job-card__watermark" aria-hidden="true">{String(displayNum).padStart(2,"0")}</span>
               <div className="priority-job-card__top">
                 <span className="priority-job-card__location"><MapPin size={12}/>{job.city||'不限'}</span>
                 <span className="priority-job-card__score">{(job.score||85)}分</span>
@@ -1751,11 +1652,10 @@ function JobsPage({workspace,onNavigate,activeJobSection,onJobSectionChange}:{wo
                 <span className="priority-job-card__company">{job.company||'招聘团队'}</span>
                 <span className="priority-job-card__detail">查看详情 <ArrowUpRight size={12}/></span>
               </div>
-            </button>)}
+            </button>})}
           </div>
-          {loading&&hasMore&&<div className="all-jobs-loading"><div className="cube-loader"><div className="cube-loader__inner cube-loader__inner--color"/></div><span>加载中…</span></div>}
-          {!hasMore&&filtered.length>0&&!workspace&&<p className="all-jobs-end">没有更多岗位</p>}
-          <div ref={loadMoreRef} className="all-jobs-sentinel" aria-hidden="true"/>
+          {totalPages>1&&<div className="all-jobs-pagination">{(()=>{const pages:(number|"...")[]=[];if(totalPages<=7){for(let i=1;i<=totalPages;i++)pages.push(i)}else{pages.push(1);if(page>3)pages.push("...");const start=Math.max(2,page-1);const end=Math.min(totalPages-1,page+1);for(let i=start;i<=end;i++)pages.push(i);if(page<totalPages-2)pages.push("...");pages.push(totalPages)}return <><button className="all-jobs-pagination__btn" disabled={page===1} onClick={()=>load(page-1,query)} aria-label="上一页">上一页</button>{pages.map((p,i)=>p==="..."?<span key={`dots-${i}`} className="all-jobs-pagination__dots">…</span>:<button key={p} className={`all-jobs-pagination__btn${p===page?" all-jobs-pagination__btn--active":""}`} onClick={()=>load(p as number,query)} aria-label={`第${p}页`} aria-current={p===page?"page":undefined}>{p}</button>)}<button className="all-jobs-pagination__btn" disabled={page===totalPages} onClick={()=>load(page+1,query)} aria-label="下一页">下一页</button></>})()}</div>}
+          {loading&&<div className="all-jobs-loading"><div className="cube-loader"><div className="cube-loader__inner cube-loader__inner--color"/></div><span>加载中…</span></div>}
         </section>
       </>:jobsTab==="discovery"?<CompetitionErrorBoundary pageName="新岗位发现" onNavigateHome={()=>{setJobsTab("jobs");sessionStorage.setItem("talentmatch-jobsTab","jobs")}}><Suspense fallback={<div className="comp-empty" aria-busy="true"><RefreshCw className="spin" size={24} /><p>加载中…</p></div>}><CompetitionDiscovery/></Suspense></CompetitionErrorBoundary>
       :jobsTab==="evolution"?<CompetitionErrorBoundary pageName="岗位能力管理" onNavigateHome={()=>{setJobsTab("jobs");sessionStorage.setItem("talentmatch-jobsTab","jobs")}}><Suspense fallback={<div className="comp-empty" aria-busy="true"><RefreshCw className="spin" size={24} /><p>加载中…</p></div>}><CompetitionRoleWorkspace/></Suspense></CompetitionErrorBoundary>

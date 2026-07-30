@@ -68,7 +68,7 @@ export default function useGraphViewport(
       lastBoundsRef.current = bounds;
       const boundsWidth = Math.max(1, bounds.maxX - bounds.minX);
       const boundsHeight = Math.max(1, bounds.maxY - bounds.minY);
-      const padding = Math.max(5, Math.min(10, Math.max(boundsWidth, boundsHeight) * 0.08));
+      const padding = Math.max(1.5, Math.min(4, Math.max(boundsWidth, boundsHeight) * 0.04));
       let width = boundsWidth + padding * 2;
       let height = boundsHeight + padding * 2;
       const canvasAspect = rect.width / rect.height;

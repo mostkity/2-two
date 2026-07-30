@@ -33,28 +33,25 @@ import useGraphViewport from "../../utils/useGraphViewport";
 const API = "/api/platform/storage/api/competition/panorama";
 
 const NODE_COLORS: Record<string, string> = {
-  role: "#075ECC",
+  role: "#2563EB",
   skill: "#059669",
   capability: "#D97706",
 };
 
 const NODE_BACKGROUNDS: Record<string, string> = {
-  role: "#EFF6FF",
-  skill: "#ECFDF3",
-  capability: "#FFF7ED",
+  role: "#EBF2FE",
+  skill: "#EBF8F1",
+  capability: "#FFF5EB",
 };
 
 const NODE_DIMENSIONS: Record<string, { width: number; height: number }> = {
-  role: { width: 15, height: 6.6 },
-  skill: { width: 14, height: 6.2 },
-  capability: { width: 15, height: 6.4 },
+  role: { width: 22, height: 9.2 },
+  skill: { width: 21, height: 8.8 },
+  capability: { width: 22, height: 9.0 },
 };
 
-const DEFAULT_DIMENSIONS = { width: 14, height: 6.2 };
+const DEFAULT_DIMENSIONS = { width: 21, height: 8.8 };
 const TYPE_ORDER = ["role", "skill", "capability"];
-const MAX_ROWS = 8;
-const COLUMN_GAP = 4;
-const ROW_GAP = 3.7;
 
 const RELATION_LABELS: Record<string, string> = {
   requires: "需要",
@@ -96,7 +93,10 @@ function splitLabel(label: string) {
   return [first, second];
 }
 
-function layoutNodes(validNodes: ValidatedPanoramaNode[]): LayoutNode[] {
+function layoutNodes(
+  validNodes: ValidatedPanoramaNode[],
+  edges: ValidatedPanoramaEdge[],
+): LayoutNode[] {
   if (!validNodes.length) return [];
 
   const groups = new Map<string, ValidatedPanoramaNode[]>();
@@ -106,35 +106,64 @@ function layoutNodes(validNodes: ValidatedPanoramaNode[]): LayoutNode[] {
     groups.get(type)?.push({ ...node, type });
   }
 
-  const result: LayoutNode[] = [];
-  let groupStartX = 4;
-
-  for (const type of TYPE_ORDER) {
-    const sorted = [...(groups.get(type) || [])].sort((a, b) =>
-      (a.label || "").localeCompare(b.label || "", "zh-CN"),
-    );
-    const dimensions = nodeDimensions(type);
-    const columnCount = Math.max(1, Math.ceil(sorted.length / MAX_ROWS));
-    const groupWidth =
-      columnCount * dimensions.width + Math.max(0, columnCount - 1) * COLUMN_GAP;
-
-    sorted.forEach((node, index) => {
-      const column = Math.floor(index / MAX_ROWS);
-      const row = index % MAX_ROWS;
-      const rowsInColumn = Math.min(MAX_ROWS, sorted.length - column * MAX_ROWS);
-      const columnHeight =
-        rowsInColumn * dimensions.height + Math.max(0, rowsInColumn - 1) * ROW_GAP;
-      const startY = Math.max(4, (86 - columnHeight) / 2 + 4);
-      result.push({
-        ...node,
-        x: groupStartX + column * (dimensions.width + COLUMN_GAP),
-        y: startY + row * (dimensions.height + ROW_GAP),
-      });
-    });
-
-    groupStartX += Math.max(groupWidth, dimensions.width) + 16;
+  const adj = new Map<string, string[]>();
+  for (const node of validNodes) adj.set(node.id, []);
+  for (const edge of edges) {
+    adj.get(edge.source)?.push(edge.target);
+    adj.get(edge.target)?.push(edge.source);
   }
 
+  const pos = new Map<string, number>();
+  for (const type of TYPE_ORDER) {
+    const list = (groups.get(type) || []).sort((a, b) =>
+      (a.label || "").localeCompare(b.label || "", "zh-CN"),
+    );
+    const n = list.length;
+    list.forEach((node, i) => pos.set(node.id, n > 1 ? i / (n - 1) : 0.5));
+  }
+
+  for (let iter = 0; iter < 5; iter++) {
+    for (let ci = 1; ci < TYPE_ORDER.length; ci++) {
+      const list = groups.get(TYPE_ORDER[ci]) || [];
+      const ranked = list.map(node => {
+        const ns = adj.get(node.id) || [];
+        let sum = 0, cnt = 0;
+        for (const nid of ns) { const p = pos.get(nid); if (p !== undefined) { sum += p; cnt++; } }
+        return { node, target: cnt ? sum / cnt : (pos.get(node.id) ?? 0.5) };
+      }).sort((a, b) => a.target - b.target);
+      const n = ranked.length;
+      ranked.forEach((e, i) => pos.set(e.node.id, n > 1 ? i / (n - 1) : 0.5));
+    }
+    for (let ci = TYPE_ORDER.length - 2; ci >= 0; ci--) {
+      const list = groups.get(TYPE_ORDER[ci]) || [];
+      const ranked = list.map(node => {
+        const ns = adj.get(node.id) || [];
+        let sum = 0, cnt = 0;
+        for (const nid of ns) { const p = pos.get(nid); if (p !== undefined) { sum += p; cnt++; } }
+        return { node, target: cnt ? sum / cnt : (pos.get(node.id) ?? 0.5) };
+      }).sort((a, b) => a.target - b.target);
+      const n = ranked.length;
+      ranked.forEach((e, i) => pos.set(e.node.id, n > 1 ? i / (n - 1) : 0.5));
+    }
+  }
+
+  const result: LayoutNode[] = [];
+  const TOP = 5, BOT = 89, H = BOT - TOP, GAP = 32;
+  let cx = 6;
+  for (const type of TYPE_ORDER) {
+    const list = groups.get(type) || [];
+    const sorted = [...list].sort((a, b) => (pos.get(a.id) ?? 0.5) - (pos.get(b.id) ?? 0.5));
+    const dims = nodeDimensions(type);
+    const n = sorted.length;
+    if (n === 0) { cx += dims.width + GAP; continue; }
+    const avail = H - dims.height;
+    const step = n > 1 ? avail / (n - 1) : 0;
+    sorted.forEach((node, i) => {
+      const y = TOP + (n === 1 ? avail / 2 : i * step);
+      result.push({ ...node, x: cx, y: Math.max(TOP, Math.min(BOT - dims.height, y)) });
+    });
+    cx += dims.width + GAP;
+  }
   return result;
 }
 
@@ -153,7 +182,7 @@ function graphBounds(nodes: LayoutNode[]) {
     maxY = Math.max(maxY, node.y + height);
   }
 
-  return { minX: minX - 4, minY: minY - 5, maxX: maxX + 4, maxY: maxY + 5 };
+  return { minX: minX - 2, minY: minY - 2, maxX: maxX + 2, maxY: maxY + 2 };
 }
 
 function nodeCenter(node: LayoutNode) {
@@ -230,7 +259,7 @@ export default function RoleCapabilityGraph() {
   }, [load]);
 
   const meta = data?.meta;
-  const nodes = useMemo(() => layoutNodes(data?.nodes || []), [data?.nodes]);
+  const nodes = useMemo(() => layoutNodes(data?.nodes || [], data?.edges || []), [data?.nodes, data?.edges]);
   const nodeMap = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
   const validEdges = useMemo(
     () => (data?.edges || []).filter((edge) => nodeMap.has(edge.source) && nodeMap.has(edge.target)),
@@ -512,16 +541,16 @@ export default function RoleCapabilityGraph() {
                         strokeWidth={isSelected ? 0.34 : isRelated ? 0.22 : 0.14}
                       />
                       <circle
-                        cx={node.x + 1.35}
-                        cy={node.y + 1.35}
-                        r={0.48}
+                        cx={node.x + 1.7}
+                        cy={node.y + 1.7}
+                        r={0.6}
                         fill={color}
                       />
                       <text
-                        x={node.x + 2.25}
-                        y={node.y + 1.68}
+                        x={node.x + 2.9}
+                        y={node.y + 2.15}
                         fill={color}
-                        fontSize={0.92}
+                        fontSize={1.15}
                         fontWeight={700}
                       >
                         {nodeTypeLabel(node.type)}
@@ -529,14 +558,14 @@ export default function RoleCapabilityGraph() {
                       <text
                         className="rcg__node-label"
                         x={node.x + width / 2}
-                        y={node.y + (lines.length === 1 ? 4.3 : 3.65)}
+                        y={node.y + (lines.length === 1 ? 5.5 : 4.7)}
                         textAnchor="middle"
                         fill="#172033"
-                        fontSize={1.16}
+                        fontSize={1.5}
                         fontWeight={isSelected ? 700 : 600}
                       >
                         {lines.map((line, index) => (
-                          <tspan key={line} x={node.x + width / 2} dy={index === 0 ? 0 : 1.45}>
+                          <tspan key={line} x={node.x + width / 2} dy={index === 0 ? 0 : 1.5}>
                             {line}
                           </tspan>
                         ))}
